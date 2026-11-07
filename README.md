@@ -71,7 +71,7 @@ Noto Serif SC 走自托管子集（见 [fonts.css](src/app/fonts.css)）：`core
 - **阅读辅助**：弹窗内提供目录（TOC，锚点偏移随字体加载重算）、阅读位置记忆、游标卡尺式的字号 / 行距调节、上下篇跳转，以及 `navigator.share` 分享；`?post=slug` 可直接深链到某篇文章。
 - **便签长图**：置顶便签可展开为“锤子便签”风格弹窗，一键复制纯文本到剪贴板并弹出 Toast；“导出便签长图 PNG”用 Canvas 直绘 750px 长图（不依赖 DOM 截图库，避免字体加载与跨域图片的不确定性）。
 - **阅读进度与回顶**：顶部细红线随滚动伸长；右下角水平仪浮标可一键回顶。
-- **灵感胶囊**：仅作者可见的悬浮入口（`canEdit` 包裹），可把闪念转成便签草稿。
+- **灵感胶囊**：仅作者可见的悬浮入口（`canEdit` 包裹），可把闪念转成便签草稿；胶囊按登录账号写入 Cloudflare KV（`ideas:v1:<login>`），桌面端与手机端同账号共享，首次加载会把本机旧 `localStorage` 数据按 ID 幂等合并迁移。
 - **桌面模块**：与九宫格共用同一套列宽与间距，一行三张等高卡片——时钟（SSR 输出 `--:--`，挂载后校时，秒针角度累加不回甩）、天气（浏览器定位后按坐标向 `/api/weather` 取数、缓存 15 分钟；拒绝授权或超时回落深圳；城市名由 BigDataCloud 反查；仍失败则降级为「天气暂不可用」）、音乐（R2 自托管、原生 `<audio>`、曲目由工坊 `/account/music` 写入 KV，为空时显示空态）。
 - **Toast 通知**：右下角滑入，带金色描边，自动消失。
 - **动效克制**：只用 `fadeIn` / `scaleUp` / `riseIn` / `sealPress` 与旋转，且完整支持 `prefers-reduced-motion`。
@@ -152,6 +152,7 @@ CI（GitHub Actions）在每次 push / PR 时依次执行 `npm run build` → `n
 │   │   │   ├── posts            # 文章保存 / 删除（写回仓库）
 │   │   │   ├── notes            # 便签保存 / 删除（写回仓库）
 │   │   │   ├── upload           # 媒体上传到 R2
+│   │   │   ├── ideas            # 灵感胶囊读写 / 合并迁移（KV，按账号隔离）
 │   │   │   ├── music            # 歌单读取 / 整份保存（KV）
 │   │   │   ├── weather          # 天气取数（lat/lon → Open-Meteo，15 分钟缓存）
 │   │   │   ├── settings/ai      # AI 供应商配置（GET/PUT/DELETE + 连通性测试）
@@ -198,7 +199,8 @@ CI（GitHub Actions）在每次 push / PR 时依次执行 `npm run build` → `n
 │   ├── lib
 │   │   ├── auth.ts              # OAuth、白名单、HMAC 会话 Cookie
 │   │   ├── ai-config-store.ts   # AI Key 加解密存取（AES-256-GCM，KV 读写走 kv.ts）
-│   │   ├── kv.ts                # Cloudflare KV REST 通用读写（AI 配置与歌单共用）
+│   │   ├── kv.ts                # Cloudflare KV REST 通用读写（AI 配置、歌单与胶囊共用）
+│   │   ├── ideas.ts             # 灵感胶囊模型、校验、按账号 KV 存取与本地开发兜底
 │   │   ├── github.ts            # 文章读写、frontmatter、Markdoc 转换
 │   │   ├── post-source.ts       # 内容源选择（GitHub 仓库 / 本地回退）
 │   │   ├── headings.ts          # 正文标题提取与锚点 id
@@ -449,7 +451,7 @@ GitHub OAuth App 的 **Authorization callback URL** 填 `${SITE_URL}/api/auth/gi
 | `WEATHER_CITY` | 否 | 定位失败时兜底城市的展示名；留空用 `site.ts` 的默认城市（深圳） |
 | `WEATHER_LATITUDE` | 否 | 兜底城市纬度；留空用默认城市坐标 |
 | `WEATHER_LONGITUDE` | 否 | 兜底城市经度；留空用默认城市坐标 |
-| `CF_KV_NAMESPACE_ID` | 否 | KV 命名空间 ID：AI 配置与歌单共用；不填则 AI 设置入口隐藏、歌单只能读静态默认值 |
+| `CF_KV_NAMESPACE_ID` | 否 | KV 命名空间 ID：AI 配置、歌单与灵感胶囊共用；不填则 AI 设置入口隐藏、歌单只能读静态默认值、胶囊无法跨设备同步 |
 | `CF_API_TOKEN` | 否 | 仅有 Workers KV 读写权限的 Cloudflare API Token |
 
 ### 3. 部署后必做

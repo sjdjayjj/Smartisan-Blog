@@ -1,16 +1,17 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { FileText, Lightbulb, Plus, StickyNote, Trash2, X } from "lucide-react";
 import { playMechanicalClick } from "@/lib/audio";
-import { showToast } from "@/lib/bus";
+import { showToast, showToastError } from "@/lib/bus";
 import { useModalA11y } from "@/lib/useModalA11y";
 
 /**
  * 灵感胶囊：作者侧快速捕获，不进入公开内容流。
- * 数据只存在 localStorage，随时可转为便签或文章草稿。
+ * 数据以服务端为准（/api/ideas + Cloudflare KV），按登录账号隔离；
+ * 首次加载会把本机 localStorage 里的旧胶囊一次性合并上去（按 ID 幂等）。
  */
 
 type Tone = "gold" | "red" | "muted";
@@ -22,6 +23,7 @@ interface Idea {
   createdAt: string;
 }
 
+/** 仅用于迁移旧版本遗留在本机的数据。 */
 const STORAGE_KEY = "smartisan:ideas";
 const MAX_LENGTH = 280;
 const MAX_ITEMS = 60;
@@ -36,28 +38,37 @@ function readTone(value: unknown): Tone {
   return value === "red" || value === "muted" ? value : "gold";
 }
 
-function readIdeas(): Idea[] {
+function normalizeIdeas(input: unknown): Idea[] {
+  if (!Array.isArray(input)) return [];
+  return input
+    .filter(
+      (item): item is Idea =>
+        Boolean(item) &&
+        typeof (item as Idea).id === "string" &&
+        typeof (item as Idea).text === "string" &&
+        typeof (item as Idea).createdAt === "string"
+    )
+    .map((item) => ({ ...item, tone: readTone(item.tone) }))
+    .slice(0, MAX_ITEMS);
+}
+
+/** 读取旧版本留在本机的胶囊，仅用于一次性迁移；不参与日常读取。 */
+function readLocalIdeas(): Idea[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    const items: unknown[] = parsed;
-    return items
-      .filter(
-        (item): item is Idea =>
-          Boolean(item) &&
-          typeof (item as Idea).id === "string" &&
-          typeof (item as Idea).text === "string" &&
-          typeof (item as Idea).createdAt === "string"
-      )
-      .map((item) => ({
-        ...item,
-        tone: readTone(item.tone),
-      }))
-      .slice(0, MAX_ITEMS);
+    return normalizeIdeas(parsed);
   } catch {
     return [];
+  }
+}
+
+function clearLocalIdeas() {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // 清理失败不影响服务端数据，下次加载会按 ID 幂等重试
   }
 }
 
@@ -77,47 +88,128 @@ function makeId() {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-/** localStorage 作为唯一数据源，用外部 store 保证多标签页与首屏水合一致。 */
-const EMPTY_IDEAS: Idea[] = [];
-let ideaCache: Idea[] | null = null;
-const ideaListeners = new Set<() => void>();
+/* ------------------------------ 接口封装 ------------------------------ */
 
-function getIdeasSnapshot(): Idea[] {
-  if (ideaCache === null) ideaCache = readIdeas();
-  return ideaCache;
+function readApiError(data: unknown, status: number): string {
+  const error = (data as { error?: unknown } | null)?.error;
+  return typeof error === "string" && error.trim()
+    ? error
+    : `请求失败（HTTP ${status}）`;
 }
 
-function subscribeIdeas(listener: () => void) {
-  ideaListeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== STORAGE_KEY) return;
-    ideaCache = null;
-    listener();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    ideaListeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
+function errorText(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : "网络异常";
 }
 
-function writeIdeas(next: Idea[]) {
-  ideaCache = next;
+async function fetchIdeas(): Promise<{ ready: boolean; ideas: Idea[] }> {
+  const response = await fetch("/api/ideas", { cache: "no-store" });
+  let data: unknown = null;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    data = await response.json();
   } catch {
-    showToast("浏览器存储不可用，胶囊只保留在本次会话");
+    // 非 JSON 响应交给下面的 HTTP 错误分支处理
   }
-  ideaListeners.forEach((listener) => listener());
+  if (!response.ok) throw new Error(readApiError(data, response.status));
+  const payload = data as { ready?: boolean; ideas?: unknown } | null;
+  return { ready: payload?.ready === true, ideas: normalizeIdeas(payload?.ideas) };
+}
+
+async function saveIdeas(ideas: Idea[]): Promise<Idea[]> {
+  const response = await fetch("/api/ideas", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ideas }),
+  });
+  let data: unknown = null;
+  try {
+    data = await response.json();
+  } catch {
+    // 同上
+  }
+  if (!response.ok) throw new Error(readApiError(data, response.status));
+  return normalizeIdeas((data as { ideas?: unknown } | null)?.ideas);
+}
+
+async function removeIdea(id: string): Promise<Idea[]> {
+  const response = await fetch(`/api/ideas?id=${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  let data: unknown = null;
+  try {
+    data = await response.json();
+  } catch {
+    // 同上
+  }
+  if (!response.ok) throw new Error(readApiError(data, response.status));
+  return normalizeIdeas((data as { ideas?: unknown } | null)?.ideas);
 }
 
 export default function IdeaPills() {
-  const ideas = useSyncExternalStore(subscribeIdeas, getIdeasSnapshot, () => EMPTY_IDEAS);
+  const [ideas, setIdeas] = useState<Idea[]>([]);
+  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [phaseMessage, setPhaseMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [tone, setTone] = useState<Tone>("gold");
   const panelRef = useRef<HTMLElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  /** 以服务端为准读取；本机旧数据存在时先按 ID 合并迁移，成功后才清除本地副本。 */
+  const sync = useCallback(async () => {
+    // 注意：不要在同步阶段设置 state（首次挂载由 useState 的 loading 兜底），
+    // 否则会在 effect 内触发级联渲染；重试按钮负责先切回 loading。
+    try {
+      const remote = await fetchIdeas();
+      if (!remote.ready) {
+        // 未配置 KV 时仍展示本机旧数据（只读），明确告知尚未同步
+        const local = readLocalIdeas();
+        setIdeas(local);
+        setPhase("error");
+        setPhaseMessage(
+          local.length > 0
+            ? "服务端存储未配置（Cloudflare KV），下面的胶囊仅存在本机，暂无法跨设备同步"
+            : "服务端存储未配置（Cloudflare KV），胶囊暂时无法跨设备同步"
+        );
+        return;
+      }
+
+      const local = readLocalIdeas();
+      if (local.length > 0) {
+        try {
+          const merged = await saveIdeas(local);
+          clearLocalIdeas();
+          setIdeas(merged);
+          setPhase("ready");
+          showToast(`已把 ${local.length} 条本机胶囊迁移到云端`);
+        } catch (error) {
+          // 迁移失败时先把本机数据显示出来，避免用户以为数据丢了
+          setIdeas(local);
+          setPhase("error");
+          const message = `本机胶囊尚未同步：${errorText(error)}`;
+          setPhaseMessage(message);
+          showToastError(message);
+        }
+        return;
+      }
+
+      setIdeas(remote.ideas);
+      setPhase("ready");
+    } catch (error) {
+      setPhase("error");
+      const message = `胶囊同步失败：${errorText(error)}`;
+      setPhaseMessage(message);
+      showToastError(message);
+    }
+  }, []);
+
+  useEffect(() => {
+    // 首屏拉取服务端初始数据，属于一次性外部同步；sync 内部首次 setState 在 await 之后
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void sync();
+  }, [sync]);
 
   useModalA11y({
     open,
@@ -126,28 +218,53 @@ export default function IdeaPills() {
     autofocusSelector: "textarea",
   });
 
-  const add = () => {
+  const add = async () => {
     const value = text.trim();
     if (!value) {
       showToast("先写下一条灵感");
       return;
     }
+    if (phase !== "ready") {
+      showToastError("胶囊存储未就绪，暂时无法保存");
+      return;
+    }
+    if (saving) return;
+
     const idea: Idea = {
       id: makeId(),
       text: value,
       tone,
       createdAt: new Date().toISOString(),
     };
-    writeIdeas([idea, ...ideas].slice(0, MAX_ITEMS));
-    setText("");
-    playMechanicalClick(1050, 0.05);
-    showToast("已装进胶囊");
+
+    setSaving(true);
+    try {
+      const next = await saveIdeas([idea]);
+      setIdeas(next);
+      setText("");
+      playMechanicalClick(1050, 0.05);
+      showToast("已装进胶囊");
+    } catch (error) {
+      // 保留输入框内容，用户可以直接重试
+      showToastError(`保存失败：${errorText(error)}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const remove = (id: string) => {
-    writeIdeas(ideas.filter((idea) => idea.id !== id));
-    playMechanicalClick(320, 0.03);
-    showToast("胶囊已丢弃");
+  const remove = async (id: string) => {
+    if (removingId) return;
+    setRemovingId(id);
+    try {
+      const next = await removeIdea(id);
+      setIdeas(next);
+      playMechanicalClick(320, 0.03);
+      showToast("胶囊已丢弃");
+    } catch (error) {
+      showToastError(`删除失败：${errorText(error)}`);
+    } finally {
+      setRemovingId(null);
+    }
   };
 
   const remaining = MAX_LENGTH - text.length;
@@ -168,7 +285,7 @@ export default function IdeaPills() {
         <Lightbulb size={13} className="text-smartisan-gold" />
         <span className="hidden sm:inline">灵感</span>
         <span className="text-[10px] text-smartisan-gold tabular-nums">
-          {String(ideas.length).padStart(2, "0")}
+          {phase === "ready" ? String(ideas.length).padStart(2, "0") : "--"}
         </span>
       </button>
 
@@ -209,6 +326,27 @@ export default function IdeaPills() {
               </button>
             </header>
 
+            {phase === "error" ? (
+              <div className="mx-5 mt-4 rounded-xl border border-smartisan-red/40 bg-smartisan-red/5 px-3.5 py-3">
+                <p className="font-mono text-[9px] tracking-[0.16em] text-smartisan-red">
+                  SYNC FAILED
+                </p>
+                <p className="mt-1 font-serif text-xs text-smartisan-text leading-relaxed break-words">
+                  {phaseMessage}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhase("loading");
+                    void sync();
+                  }}
+                  className="mt-2 font-mono text-[10px] text-smartisan-muted hover:text-smartisan-ink underline underline-offset-4"
+                >
+                  重试同步
+                </button>
+              </div>
+            ) : null}
+
             <div className="px-5 py-4 border-b border-smartisan-hairline space-y-3">
               <textarea
                 ref={textareaRef}
@@ -217,7 +355,7 @@ export default function IdeaPills() {
                 onKeyDown={(event) => {
                   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                     event.preventDefault();
-                    add();
+                    void add();
                   }
                 }}
                 rows={3}
@@ -251,12 +389,12 @@ export default function IdeaPills() {
                 </span>
                 <button
                   type="button"
-                  onClick={add}
-                  disabled={!text.trim()}
+                  onClick={() => void add()}
+                  disabled={!text.trim() || saving || phase !== "ready"}
                   className="tap-44-y relative st-btn st-btn-md font-sans text-smartisan-ink flex items-center gap-1.5 disabled:opacity-45"
                 >
                   <Plus size={12} className="text-smartisan-red" />
-                  装进胶囊
+                  {saving ? "保存中…" : "装进胶囊"}
                 </button>
               </div>
             </div>
@@ -267,15 +405,23 @@ export default function IdeaPills() {
                   已存胶囊
                 </span>
                 <span className="font-mono text-[10px] text-smartisan-muted tabular-nums">
-                  {String(ideas.length).padStart(2, "0")} ENTRIES
+                  {phase === "ready"
+                    ? `${String(ideas.length).padStart(2, "0")} ENTRIES`
+                    : "SYNCING"}
                 </span>
               </div>
 
-              {ideas.length === 0 ? (
+              {phase === "loading" ? (
+                <div className="st-well rounded-xl px-4 py-8 text-center">
+                  <p className="font-serif text-xs text-smartisan-muted">正在同步胶囊…</p>
+                </div>
+              ) : ideas.length === 0 ? (
                 <div className="st-well rounded-xl px-4 py-8 text-center">
                   <Lightbulb size={18} className="mx-auto text-smartisan-muted/60" />
                   <p className="mt-2 font-serif text-xs text-smartisan-muted">
-                    还没有胶囊。灵感来的时候，先把它扣在这里。
+                    {phase === "error"
+                      ? "服务端暂时读不到胶囊，修复后点上方「重试同步」。"
+                      : "还没有胶囊。灵感来的时候，先把它扣在这里。"}
                   </p>
                 </div>
               ) : (
@@ -325,10 +471,11 @@ export default function IdeaPills() {
                         </Link>
                         <button
                           type="button"
-                          onClick={() => remove(idea.id)}
+                          onClick={() => void remove(idea.id)}
+                          disabled={removingId === idea.id}
                           aria-label="丢弃这条胶囊"
                           title="丢弃这条胶囊"
-                          className="ml-auto w-11 h-11 rounded-md text-smartisan-muted hover:text-smartisan-red flex items-center justify-center transition"
+                          className="ml-auto w-11 h-11 rounded-md text-smartisan-muted hover:text-smartisan-red flex items-center justify-center transition disabled:opacity-45"
                         >
                           <Trash2 size={11} />
                         </button>

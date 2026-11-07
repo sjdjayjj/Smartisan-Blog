@@ -4,6 +4,7 @@
 
 export const OPEN_NOTE_EVENT = "smartisan:open-note";
 export const TOAST_EVENT = "smartisan:toast";
+export const TOAST_ERROR_EVENT = "smartisan:toast:error";
 
 export function openNoteModal(slug?: string) {
   if (typeof window === "undefined") return;
@@ -15,4 +16,10 @@ export function openNoteModal(slug?: string) {
 export function showToast(message: string) {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent<string>(TOAST_EVENT, { detail: message }));
+}
+
+/** 失败提示：与成功 Toast 共用堆叠动画，但使用红色图标与描边。 */
+export function showToastError(message: string) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<string>(TOAST_ERROR_EVENT, { detail: message }));
 }
