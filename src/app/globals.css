@@ -1060,6 +1060,201 @@ body {
   cursor: default;
 }
 
+/* ============ 黑胶唱盘 ============ */
+/* 唱盘固定在 76px 盒子里，内容区沿用旧版高度，唱盘只在剩余空间居中，不撑高卡片。 */
+.st-turntable {
+  position: relative;
+  width: 76px;
+  height: 76px;
+}
+
+/* 盘座：比唱片大 2px 的深色圆托，制造唱片压住转盘的层次 */
+.st-platter {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, #1f2024 0%, #131416 70%, #0b0c0e 100%);
+  border: 1px solid rgba(0, 0, 0, 0.65);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* 黑胶盘：同心沟槽叠在径向底色上；旋转动画常驻，靠 play-state 启停 */
+.st-vinyl-disc {
+  position: absolute;
+  left: 1px;
+  top: 4px;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  overflow: hidden;
+  animation: vinylSpin 9s linear infinite;
+  animation-play-state: paused;
+  will-change: transform;
+  background:
+    repeating-radial-gradient(
+      circle at 50% 50%,
+      rgba(255, 255, 255, 0.06) 0 1px,
+      rgba(0, 0, 0, 0) 1px 3px
+    ),
+    radial-gradient(circle at 34% 26%, #3b3c41 0%, #1b1c1f 32%, #0d0e10 62%, #050506 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 2px 6px rgba(0, 0, 0, 0.9),
+    0 3px 8px rgba(0, 0, 0, 0.55);
+}
+
+/* 盘面内圈描边，收紧沟槽区域 */
+.st-vinyl-disc::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  pointer-events: none;
+}
+
+/* 中心标签：米白底 + 竖排细条纹，随唱片一起转 */
+.st-vinyl-label {
+  position: absolute;
+  left: 31%;
+  top: 31%;
+  width: 38%;
+  height: 38%;
+  border-radius: 50%;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(60, 52, 40, 0.2) 0 1px,
+      rgba(0, 0, 0, 0) 1px 2px
+    ),
+    linear-gradient(180deg, #f5f0e5 0%, #ded6c5 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.16),
+    inset 0 1px 2px rgba(255, 255, 255, 0.7);
+}
+
+.st-vinyl-label::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #303034 0%, #070708 72%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+/* 固定高光不跟着唱片转，旋转时才会出现“标签从高光下划过”的效果 */
+.st-vinyl-sheen {
+  position: absolute;
+  left: 1px;
+  top: 4px;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: linear-gradient(
+    126deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.05) 18%,
+    rgba(255, 255, 255, 0) 38%,
+    rgba(255, 255, 255, 0) 68%,
+    rgba(255, 255, 255, 0.09) 100%
+  );
+  box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.05);
+}
+
+/* 金属唱臂：轴心固定在右上角，整条臂绕轴心旋转 */
+.st-tonearm {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.st-tonearm-pivot {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #eef0f3 0%, #9aa0a8 42%, #34373d 100%);
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.55);
+}
+
+.st-tonearm-arm {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 2px;
+  height: 48px;
+  border-radius: 1px;
+  transform-origin: 50% 0;
+  transform: translateY(-1px) rotate(14deg);
+  transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+  background: linear-gradient(90deg, #7d828a 0%, #e7eaee 45%, #6e737b 100%);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.st-tonearm-head {
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 9px;
+  height: 6px;
+  margin-left: -4.5px;
+  border-radius: 2px;
+  transform: rotate(34deg);
+  background: linear-gradient(180deg, #f4f5f7 0%, #b7bcc4 55%, #767b83 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.st-tonearm-head::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -3px;
+  width: 1px;
+  height: 4px;
+  background: rgba(15, 15, 17, 0.75);
+}
+
+/* 播放：唱片继续转（不重置角度），唱针落盘；暂停：原地停住，唱针抬起 */
+.st-turntable[data-playing="true"] .st-vinyl-disc {
+  animation-play-state: running;
+}
+
+.st-turntable[data-playing="true"] .st-tonearm-arm {
+  transform: translateY(1px) rotate(28deg);
+}
+
+@keyframes vinylSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 卡片内展开的播放列表：盖住内容区与底部操作区，不参与卡片高度计算 */
+.st-tracklist {
+  background: linear-gradient(
+    180deg,
+    rgba(42, 44, 50, 0.985) 0%,
+    rgba(29, 31, 35, 0.99) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 12px 26px -10px rgba(0, 0, 0, 0.85);
+}
+
 /* ============ 波段调谐旋钮 ============ */
 .tuner-knob {
   position: relative;
@@ -1434,6 +1629,8 @@ body {
   .tuner-knob,
   .wax-seal,
   .st-plate::after,
+  .st-vinyl-disc,
+  .st-tonearm-arm,
   .article-body.reading-lamp {
     animation: none !important;
     transition: none !important;
@@ -1869,6 +2066,19 @@ html[data-theme="light"] .st-popover {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
     0 18px 34px -10px rgba(94, 84, 66, 0.42);
+}
+
+/* —— 卡片内播放列表 —— */
+html[data-theme="light"] .st-tracklist {
+  background: linear-gradient(
+    180deg,
+    rgba(251, 248, 242, 0.99) 0%,
+    rgba(240, 235, 224, 0.995) 100%
+  );
+  border-color: rgba(0, 0, 0, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 10px 22px -10px rgba(94, 84, 66, 0.45);
 }
 
 /* —— 主题拨杆 —— */
