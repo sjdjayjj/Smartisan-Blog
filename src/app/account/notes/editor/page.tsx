@@ -30,7 +30,9 @@ export default async function NoteEditorPage({
       <AccountHeader user={user} />
       <SoundEffects />
       <div className="flex-1">
-        <NoteEditor initial={draft} initialDraft={draftText ?? null} />
+        {/* 同一路由只改 query 时 React 会复用组件实例，useState 不会重置，
+            导致点另一条便签仍显示上一条的内容；用 slug 作为 key 强制重新挂载。 */}
+        <NoteEditor key={slug ?? "new"} initial={draft} initialDraft={draftText ?? null} />
       </div>
       <footer className="border-t border-smartisan-hairline bg-smartisan-sunken py-6 text-center font-mono text-[10px] text-smartisan-faint">
         SMARTISAN STUDIO · INSTANT NOTES

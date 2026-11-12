@@ -32,7 +32,10 @@ export default async function EditorPage({
       <AccountHeader user={user} />
       <SoundEffects />
       <div className="flex-1">
+        {/* 同一路由只改 query 时 React 会复用组件实例，useState 不会重置，
+            导致点另一篇文章仍显示上一篇的内容；用 slug 作为 key 强制重新挂载。 */}
         <PostEditor
+          key={slug ?? "new"}
           initial={draft}
           initialDraft={draftText ?? null}
           r2Ready={isR2Configured()}
