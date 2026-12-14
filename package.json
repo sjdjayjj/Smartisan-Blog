@@ -17,11 +17,11 @@
     "start": "next start",
     "lint": "eslint",
     "fonts:subset": "node scripts/subset-cjk-font.mjs",
-    "fonts:og": "node scripts/build-og-font.mjs"
+    "fonts:og": "node scripts/build-og-font.mjs",
+    "test": "node --test \"tests/*.test.ts\""
   },
   "dependencies": {
-    "@keystatic/core": "^0.6.9",
-    "@keystatic/next": "^5.0.5",
+    "@markdoc/markdoc": "0.4.0",
     "lucide-react": "^1.61.0",
     "next": "16.5.1",
     "react": "19.3.1",

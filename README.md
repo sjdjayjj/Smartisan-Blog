@@ -129,7 +129,6 @@ CI（GitHub Actions）在每次 push / PR 时依次执行 `npm run build` → `n
 ├── .env.example                 # 全部环境变量示例（复制为 .env.local）
 ├── .nvmrc                       # Node 版本（CI 与本地一致）
 ├── LICENSE                      # MIT
-├── keystatic.config.ts          # Keystatic 内容模型（可选后台）
 ├── next.config.ts               # Cache Components / Turbopack / 文件追踪配置
 ├── src
 │   ├── proxy.ts                 # 请求代理（内容加载与鉴权入口）
@@ -157,8 +156,6 @@ CI（GitHub Actions）在每次 push / PR 时依次执行 `npm run build` → `n
 │   │   │   ├── weather          # 天气取数（lat/lon → Open-Meteo，15 分钟缓存）
 │   │   │   ├── settings/ai      # AI 供应商配置（GET/PUT/DELETE + 连通性测试）
 │   │   │   ├── ai/chat          # 摘要生成的流式转发（OpenAI-compatible）
-│   │   │   └── keystatic/...    # Keystatic API 路由（可选）
-│   │   ├── keystatic/...        # Keystatic 管理后台（可选）
 │   │   ├── robots.ts            # robots.txt
 │   │   ├── sitemap.ts           # sitemap.xml
 │   │   ├── feed.xml/route.ts    # RSS 订阅（含 content:encoded 全文）
@@ -256,9 +253,9 @@ CI（GitHub Actions）在每次 push / PR 时依次执行 `npm run build` → `n
 
 > Keystatic 的 `DocumentRenderer` 期望文本在 `text` 字段，而 Markdoc AST 把文本放在 `attributes.content`。两者并不兼容，所以项目内实现了轻量渲染器 [MarkdocContent.tsx](src/components/MarkdocContent.tsx)。
 
-### 4. 可选：Keystatic 后台
+### 4. 后台入口
 
-开发模式下仍可访问 <http://localhost:3000/keystatic>，用图形界面直接改本地 `.mdoc` 文件。线上以「作者工坊」为准，两者共享同一份文件格式。
+编辑统一走「作者工坊」（`/account`）。原 Keystatic 后台已于 2026-12-14 移除（local 存储模式线上不可写，与自研编辑器重复）。
 
 ### 5. 修改站点文案
 
